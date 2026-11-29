@@ -45,6 +45,7 @@
 #include <libkern/OSCacheControl.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#include <pthread.h>
 #endif
 
 namespace {
@@ -87,6 +88,23 @@ bool read_at(std::uint64_t address, T& value);
 
 extern "C" __attribute__((visibility("default"))) void coop_nxnative_calc_frame() {
 #if defined(__APPLE__) && defined(COOP_NXNATIVE_NETWORK)
+  // Scheduling experiment only. The game/guest calls remain on this thread.
+  // Mac QoS is applied once per actual calc thread (not the probe worker).
+  // Opt in with COOP_EXPERIMENT_CALC_QOS=1; default preserves NxNative behavior.
+  static const bool want_calc_qos = [] {
+    const char* value = std::getenv("COOP_EXPERIMENT_CALC_QOS");
+    return value && std::strcmp(value, "1") == 0;
+  }();
+  if (want_calc_qos) {
+    static thread_local const int qos_result =
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    static thread_local const bool logged = [] {
+      std::fprintf(stderr, "[coop-nxnative] experimental calc QoS %s\n",
+                   qos_result == 0 ? "user-interactive" : "failed");
+      return true;
+    }();
+    (void)logged;
+  }
   // Optional bridge-level cadence trace. This includes calc frames even before
   // Hookshot is active, so solo and connected scheduling can be compared.
   using BridgeClock = std::chrono::steady_clock;
@@ -1042,6 +1060,14 @@ std::vector<std::string> available_tunic_actors() {
 
 void probe() {
 #if defined(__APPLE__) && defined(COOP_NXNATIVE_NETWORK)
+  // Opt-in complementary experiment: keep the existing network/sampler
+  // worker off the highest-priority lane. This never moves guest calls.
+  const char* probe_qos = std::getenv("COOP_EXPERIMENT_PROBE_QOS");
+  if (probe_qos && std::strcmp(probe_qos, "1") == 0) {
+    const int result = pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
+    std::fprintf(stderr, "[coop-nxnative] experimental probe QoS %s\n",
+                 result == 0 ? "utility" : "failed");
+  }
   const auto tunic_actors = available_tunic_actors();
   const char* shared_path = std::getenv("COOP_NXNATIVE_SHARED_MODULE");
   const bool want_shared = shared_path && *shared_path;

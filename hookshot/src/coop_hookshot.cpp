@@ -3367,7 +3367,7 @@ COOP_HOOKSHOT_EXPORT void hos_coop_frame(void* ctx, int site) {
             LOG_WARNING(Core, "coop: could not open the frame timing trace");
             return nullptr;
         }
-        std::fputs("start_ms\tcallback_ms\tsync_ms\tflag_scan_ms\tpuppet_and_save_ms\tnative_ui_ms\tflag_read_ms\tflag_read_calls\tnet_lock_wait_ms\n", file);
+        std::fputs("start_ms\tcallback_ms\tsync_ms\tflag_scan_ms\tpuppet_and_save_ms\tnative_ui_ms\tflag_read_ms\tflag_read_calls\tnet_lock_wait_ms\tframe_start_gap_ms\tbetween_callbacks_ms\tother_callback_ms\n", file);
         return file;
     }();
     using Trace = coop::host::FrameTrace;
@@ -3387,11 +3387,28 @@ COOP_HOOKSHOT_EXPORT void hos_coop_frame(void* ctx, int site) {
 #ifdef __APPLE__
     if (capture) {
         Trace::active = nullptr;
-        const double ms = Trace::since_ms(start);
+        const auto end = Clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(end - start).count();
         const double start_ms = *anchor + std::chrono::duration<double, std::milli>(start - anchor_time).count();
-        std::fprintf(trace_file, "%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%zu\t%.3f\n",
+        // A full-frame interval can be long even when the co-op callback is short.
+        // Track time between actual game-thread callbacks, not GPU present timings.
+        static thread_local Clock::time_point previous_start{};
+        static thread_local Clock::time_point previous_end{};
+        const auto elapsed_ms = [](Clock::time_point before, Clock::time_point after) {
+            return std::chrono::duration<double, std::milli>(after - before).count();
+        };
+        const double frame_start_gap_ms = previous_start == Clock::time_point{}
+            ? 0.0 : elapsed_ms(previous_start, start);
+        const double between_callbacks_ms = previous_end == Clock::time_point{}
+            ? 0.0 : elapsed_ms(previous_end, start);
+        const double other_callback_ms = std::max(0.0, ms - trace.sync_ms -
+            trace.puppet_and_save_ms - trace.native_ui_ms);
+        previous_start = start;
+        previous_end = end;
+        std::fprintf(trace_file, "%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%zu\t%.3f\t%.3f\t%.3f\t%.3f\n",
                      start_ms, ms, trace.sync_ms, trace.flag_scan_ms, trace.puppet_and_save_ms, trace.native_ui_ms,
-                     trace.flag_read_ms, trace.flag_read_calls, trace.net_lock_wait_ms);
+                     trace.flag_read_ms, trace.flag_read_calls, trace.net_lock_wait_ms,
+                     frame_start_gap_ms, between_callbacks_ms, other_callback_ms);
     }
 #endif
     if (timing) {

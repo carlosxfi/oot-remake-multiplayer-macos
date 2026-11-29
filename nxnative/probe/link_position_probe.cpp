@@ -85,6 +85,42 @@ template <typename T>
 bool read_at(std::uint64_t address, T& value);
 
 extern "C" __attribute__((visibility("default"))) void coop_nxnative_calc_frame() {
+#if defined(__APPLE__) && defined(COOP_NXNATIVE_NETWORK)
+  // Optional bridge-level cadence trace. This includes calc frames even before
+  // Hookshot is active, so solo and connected scheduling can be compared.
+  using BridgeClock = std::chrono::steady_clock;
+  static std::FILE* const bridge_trace = []() -> std::FILE* {
+    const char* path = std::getenv("COOP_CALC_BRIDGE_TSV");
+    if (!path || !*path) return nullptr;
+    std::FILE* file = std::fopen(path, "w");
+    if (!file) {
+      std::fprintf(stderr, "[coop-nxnative] could not open calc bridge trace\\n");
+      return nullptr;
+    }
+    std::fputs("start_ms\\tcalc_gap_ms\\tbridge_ms\\toutside_bridge_ms\\tshared_active\\n", file);
+    return file;
+  }();
+  static const auto bridge_anchor = BridgeClock::now();
+  static thread_local BridgeClock::time_point previous_bridge_start{};
+  static thread_local BridgeClock::time_point previous_bridge_end{};
+  const auto bridge_start = bridge_trace ? BridgeClock::now() : BridgeClock::time_point{};
+  const auto record_bridge = [&](bool active) {
+    if (!bridge_trace) return;
+    const auto end = BridgeClock::now();
+    const auto ms = [](BridgeClock::time_point from, BridgeClock::time_point to) {
+      return std::chrono::duration<double, std::milli>(to - from).count();
+    };
+    const double start_ms = ms(bridge_anchor, bridge_start);
+    const double calc_gap_ms = previous_bridge_start == BridgeClock::time_point{}
+        ? 0.0 : ms(previous_bridge_start, bridge_start);
+    const double outside_bridge_ms = previous_bridge_end == BridgeClock::time_point{}
+        ? 0.0 : ms(previous_bridge_end, bridge_start);
+    std::fprintf(bridge_trace, "%.3f\\t%.3f\\t%.3f\\t%.3f\\t%d\\n",
+                 start_ms, calc_gap_ms, ms(bridge_start, end), outside_bridge_ms, active ? 1 : 0);
+    previous_bridge_start = bridge_start;
+    previous_bridge_end = end;
+  };
+#endif
   calc_frames.fetch_add(1, std::memory_order_relaxed);
 #if defined(__APPLE__) && defined(COOP_NXNATIVE_NETWORK)
   if (const auto frame = shared_frame.load(std::memory_order_acquire)) {
@@ -93,6 +129,7 @@ extern "C" __attribute__((visibility("default"))) void coop_nxnative_calc_frame(
       frame(&shared_api, HOS_COOP_SITE_FRAME);
       in_shared_frame = false;
     }
+    record_bridge(true);
     return;
   }
 #endif
@@ -129,6 +166,9 @@ extern "C" __attribute__((visibility("default"))) void coop_nxnative_calc_frame(
   if (base && game_call_check.load(std::memory_order_relaxed) == GameCallCheck::passed)
     tick_spawn_test(base, target, generation, local_scene_valid, actor_name.data());
 #endif
+#endif
+#if defined(__APPLE__) && defined(COOP_NXNATIVE_NETWORK)
+  record_bridge(false);
 #endif
 }
 

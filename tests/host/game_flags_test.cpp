@@ -216,6 +216,8 @@ TEST_CASE("game flags: queue header uses one checked read and sees new writes") 
 
   // A queued write changes the result: cache addresses/metadata, not values.
   REQUIRE(GameFlags::set_bool(w, 0x11, true));
+  // The setter performs its own safety checks, which use narrow reads.
+  narrow_reads = 0;
   CHECK(flags.get_bool(0x11) == true);
   CHECK(header_reads == 2);
   CHECK(narrow_reads == 0);

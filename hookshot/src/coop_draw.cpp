@@ -590,9 +590,12 @@ void DrawMap(const HosCoopDraw& d, const MapShown& m, const Look* look, CoopMapD
             d.draw_image_turned(d.user, look->map_arrow, icon.x, icon.y, half, half, turn, Rgba(255, 255, 255, a));
             d.draw_image_turned(d.user, look->map_arrow_fill, icon.x, icon.y, half, half, turn, fill);
         } else if (mac_fallback) {
-            // The native Mac overlay has basic shapes but no image upload /
-            // image rotation callbacks. Draw a facing arrow rather than only
-            // the name. No guest memory access or additional worker required.
+            // Keep the location visible against the minimap even when the
+            // remote snapshot has no facing. A triangle requires facing.
+            if (d.circle) {
+                d.circle(d.user, icon.x, icon.y, r * 0.82f, Rgba(0, 0, 0, a), 0);
+                d.circle(d.user, icon.x, icon.y, r * 0.57f, fill, 0);
+            }
             if (icon.angle && d.triangle) {
                 const float turn = MapArrowTurn(*icon.angle);
                 const auto point = [&](float x, float y) {
@@ -605,8 +608,6 @@ void DrawMap(const HosCoopDraw& d, const MapShown& m, const Look* look, CoopMapD
                 const auto right = point(r * 0.65f, r * 0.65f);
                 d.triangle(d.user, tip[0], tip[1], left[0], left[1],
                            right[0], right[1], fill);
-            } else if (d.circle) {
-                d.circle(d.user, icon.x, icon.y, r * 0.45f, fill, 0);
             }
         }
         std::size_t at = 0;
@@ -619,11 +620,15 @@ void DrawMap(const HosCoopDraw& d, const MapShown& m, const Look* look, CoopMapD
             label.assign("P" + std::to_string(icon.number));
         }
         label += FloorWords(icon.floor_delta);
+        // The artwork is irregular within its rectangular pane; reserve a
+        // gutter for labels on the Mac minimap to avoid its outer edge.
+        const float inset = mac_fallback && m.minimap ? std::max(r * 1.5f, px * 0.65f) : 0.0f;
+        const float bound_left = mac_fallback ? std::max(2.0f, label_bounds.x + inset) : 2.0f;
+        const float bound_top = mac_fallback ? std::max(2.0f, label_bounds.y + inset) : 2.0f;
+        const float bound_right = mac_fallback ? std::min(d.width - 2.0f, label_bounds.x + label_bounds.w - inset) : d.width - 2.0f;
+        const float bound_bottom = mac_fallback ? std::min(d.height - 2.0f, label_bounds.y + label_bounds.h - inset) : d.height - 2.0f;
+        if (mac_fallback) label = Elided(d, px, label, std::max(1.0f, bound_right - bound_left));
         const float tw = d.text_width(d.user, px, label.c_str());
-        const float bound_left = mac_fallback ? std::max(2.0f, label_bounds.x) : 2.0f;
-        const float bound_top = mac_fallback ? std::max(2.0f, label_bounds.y) : 2.0f;
-        const float bound_right = mac_fallback ? std::min(d.width - 2.0f, label_bounds.x + label_bounds.w) : d.width - 2.0f;
-        const float bound_bottom = mac_fallback ? std::min(d.height - 2.0f, label_bounds.y + label_bounds.h) : d.height - 2.0f;
         const float x = std::clamp(icon.x - tw / 2, bound_left,
                                    std::max(bound_left, bound_right - tw));
         const float preferred_y = mac_fallback ? icon.y - r - px : (arrow ? icon.y + r * 1.3f : icon.y - px / 2);

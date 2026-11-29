@@ -94,10 +94,10 @@ extern "C" __attribute__((visibility("default"))) void coop_nxnative_calc_frame(
     if (!path || !*path) return nullptr;
     std::FILE* file = std::fopen(path, "w");
     if (!file) {
-      std::fprintf(stderr, "[coop-nxnative] could not open calc bridge trace\\n");
+      std::fprintf(stderr, "[coop-nxnative] could not open calc bridge trace\n");
       return nullptr;
     }
-    std::fputs("start_ms\\tcalc_gap_ms\\tbridge_ms\\toutside_bridge_ms\\tshared_active\\n", file);
+    std::fputs("start_ms\tcalc_gap_ms\tbridge_ms\toutside_bridge_ms\tshared_active\n", file);
     return file;
   }();
   static const auto bridge_anchor = BridgeClock::now();
@@ -115,7 +115,7 @@ extern "C" __attribute__((visibility("default"))) void coop_nxnative_calc_frame(
         ? 0.0 : ms(previous_bridge_start, bridge_start);
     const double outside_bridge_ms = previous_bridge_end == BridgeClock::time_point{}
         ? 0.0 : ms(previous_bridge_end, bridge_start);
-    std::fprintf(bridge_trace, "%.3f\\t%.3f\\t%.3f\\t%.3f\\t%d\\n",
+    std::fprintf(bridge_trace, "%.3f\t%.3f\t%.3f\t%.3f\t%d\n",
                  start_ms, calc_gap_ms, ms(bridge_start, end), outside_bridge_ms, active ? 1 : 0);
     previous_bridge_start = bridge_start;
     previous_bridge_end = end;

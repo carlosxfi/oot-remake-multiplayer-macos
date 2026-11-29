@@ -197,6 +197,47 @@ TEST_CASE("game flags: frame-scoped cache reuses lookups but not changing values
   CHECK(next_frame.get_bool(0x11) == false);
 }
 
+TEST_CASE("game flags: queue header uses one checked read and sees new writes") {
+  auto w = game();
+  // Make the normally sparse synthetic metadata contiguous, like GameDataMgr.
+  for (std::uint64_t offset : {0x34ull, 0x35ull, 0x36ull, 0x37ull})
+    w.mem.put_u8(kMgr + 0x10 + offset, 0);
+  unsigned header_reads = 0;
+  unsigned narrow_reads = 0;
+  w.on_read = [&](std::uint64_t address, std::size_t size) {
+    if (address == kMgr + 0x40 && size == 20) ++header_reads;
+    if ((address == kMgr + 0x40 || address == kMgr + 0x48 ||
+         address == kMgr + 0x50) && size != 20) ++narrow_reads;
+  };
+  GameFlags flags(w);
+  CHECK(flags.get_bool(0x11) == false);
+  CHECK(header_reads == 1);
+  CHECK(narrow_reads == 0);
+
+  // A queued write changes the result: cache addresses/metadata, not values.
+  REQUIRE(GameFlags::set_bool(w, 0x11, true));
+  CHECK(flags.get_bool(0x11) == true);
+  CHECK(header_reads == 2);
+  CHECK(narrow_reads == 0);
+}
+
+TEST_CASE("game flags: sparse queue metadata falls back to narrow reads") {
+  auto w = game();
+  unsigned header_reads = 0;
+  unsigned narrow_reads = 0;
+  w.on_read = [&](std::uint64_t address, std::size_t size) {
+    if (address == kMgr + 0x40 && size == 20) ++header_reads;
+    if ((address == kMgr + 0x40 || address == kMgr + 0x48 ||
+         address == kMgr + 0x50) && size != 20) ++narrow_reads;
+  };
+  GameFlags flags(w);
+  CHECK(flags.get_bool(0x11) == false);
+  CHECK(header_reads == 1);
+  CHECK(narrow_reads == 3);
+  REQUIRE(GameFlags::set_bool(w, 0x11, true));
+  CHECK(flags.get_bool(0x11) == true);
+}
+
 TEST_CASE("game flags: nothing before the manager is up or on bad memory") {
   auto w = game();
   w.mem.put_u64(FakeMemory::kBase + 0x4e842a8, 0);

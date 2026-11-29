@@ -200,9 +200,39 @@ std::optional<std::uint32_t> find_key(GameMemory& m, std::uint64_t mgr, std::uin
 std::optional<std::uint32_t> queued(GameMemory& m, std::uint64_t mgr, std::uint64_t cap_at,
                                     std::uint64_t buf_at, std::uint64_t word_at,
                                     std::uint64_t slot_size, std::uint32_t id) {
-  const auto cap = read_u32(m, mgr + cap_at);
-  const auto buf = read_ptr(m, mgr + buf_at);
-  const auto word = read_u32(m, mgr + word_at);
+  // Queue metadata is contiguous in GameDataMgr: cap (u32), buffer (u64),
+  // and queue word (u32) at offsets +0, +8 and +16. Read it in one checked
+  // operation rather than three separate guest-memory calls per flag.
+  // Backends with sparse/narrow reads retain the original fallback.
+  std::optional<std::uint32_t> cap;
+  std::optional<std::uint64_t> buf;
+  std::optional<std::uint32_t> word;
+  if (buf_at == cap_at + 8 && word_at == cap_at + 16) {
+    std::array<std::uint8_t, 20> header{};
+    if (m.read(mgr + cap_at, header)) {
+      const auto le32 = [&](std::size_t at) {
+        std::uint32_t v = 0;
+        for (std::size_t i = 0; i < 4; ++i)
+          v |= static_cast<std::uint32_t>(header[at + i]) << (8 * i);
+        return v;
+      };
+      const auto le64 = [&](std::size_t at) {
+        std::uint64_t v = 0;
+        for (std::size_t i = 0; i < 8; ++i)
+          v |= static_cast<std::uint64_t>(header[at + i]) << (8 * i);
+        return v;
+      };
+      cap = le32(0);
+      const auto address = le64(8);
+      if (address != 0) buf = address;
+      word = le32(16);
+    }
+  }
+  if (!cap || !buf || !word) {
+    cap = read_u32(m, mgr + cap_at);
+    buf = read_ptr(m, mgr + buf_at);
+    word = read_u32(m, mgr + word_at);
+  }
   if (!cap || !buf || !word) return std::nullopt;
   std::uint32_t taken = *word & kTakenMask;
   if (taken > *cap) taken = *cap;

@@ -3367,7 +3367,7 @@ COOP_HOOKSHOT_EXPORT void hos_coop_frame(void* ctx, int site) {
             LOG_WARNING(Core, "coop: could not open the frame timing trace");
             return nullptr;
         }
-        std::fputs("start_ms\tcallback_ms\tsync_ms\tflag_scan_ms\tpuppet_and_save_ms\tnative_ui_ms\n", file);
+        std::fputs("start_ms\tcallback_ms\tsync_ms\tflag_scan_ms\tpuppet_and_save_ms\tnative_ui_ms\tflag_read_ms\tflag_read_calls\tnet_lock_wait_ms\n", file);
         return file;
     }();
     using Trace = coop::host::FrameTrace;
@@ -3389,8 +3389,9 @@ COOP_HOOKSHOT_EXPORT void hos_coop_frame(void* ctx, int site) {
         Trace::active = nullptr;
         const double ms = Trace::since_ms(start);
         const double start_ms = *anchor + std::chrono::duration<double, std::milli>(start - anchor_time).count();
-        std::fprintf(trace_file, "%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\n",
-                     start_ms, ms, trace.sync_ms, trace.flag_scan_ms, trace.puppet_and_save_ms, trace.native_ui_ms);
+        std::fprintf(trace_file, "%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%.3f\t%zu\t%.3f\n",
+                     start_ms, ms, trace.sync_ms, trace.flag_scan_ms, trace.puppet_and_save_ms, trace.native_ui_ms,
+                     trace.flag_read_ms, trace.flag_read_calls, trace.net_lock_wait_ms);
     }
 #endif
     if (timing) {

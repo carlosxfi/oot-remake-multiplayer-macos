@@ -1,6 +1,7 @@
 #include "coop/host/game_flags.hpp"
 
 #include "coop/host/game_flag_events.hpp"
+#include "coop/host/frame_trace.hpp"
 #include "coop/host/game_items.hpp"
 #include "coop/host/map_drop_log.hpp"
 
@@ -749,6 +750,17 @@ bool GameFlags::set_key64(WritableGameMemory& m, std::uint64_t key, bool value) 
 }
 
 std::optional<protocol::FlagEntry> GameFlagStore::read(FlagKey key) {
+  struct ReadTiming {
+    FrameTrace* trace;
+    FrameTrace::Clock::time_point start;
+    explicit ReadTiming(FrameTrace* t)
+        : trace(t), start(t ? FrameTrace::Clock::now() : FrameTrace::Clock::time_point{}) {}
+    ~ReadTiming() {
+      if (!trace) return;
+      trace->flag_read_ms += FrameTrace::since_ms(start);
+      ++trace->flag_read_calls;
+    }
+  } timing(FrameTrace::active);
   auto& flags = flags_;
   protocol::FlagEntry e{key, protocol::FlagKind::boolean, 0};
   if (key.kind == FlagKeyKind::key64) {

@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "coop/host/event_owner.hpp"
+#include "coop/host/frame_trace.hpp"
 #include "coop/protocol/codec.hpp"
 
 namespace coop::host {
@@ -27,7 +28,10 @@ FrameReport Session::frame(const std::optional<PlayerReading>& reading, FlagStor
   std::vector<Inbound> inbox;
   std::uint8_t number = 0;
   {
+    auto* const trace = FrameTrace::active;
+    const auto wait_start = trace ? FrameTrace::Clock::now() : FrameTrace::Clock::time_point{};
     std::lock_guard lock(net_mutex_);
+    if (trace) trace->net_lock_wait_ms += FrameTrace::since_ms(wait_start);
     report.connected = client_.state() == net::State::connected;
     if (report.connected) report.server_now_us = client_.server_now_us();
     number = client_.player_number();
@@ -124,7 +128,10 @@ FrameReport Session::frame(const std::optional<PlayerReading>& reading, FlagStor
 
   if (!out.empty()) {
     {
+      auto* const trace = FrameTrace::active;
+      const auto wait_start = trace ? FrameTrace::Clock::now() : FrameTrace::Clock::time_point{};
       std::lock_guard lock(net_mutex_);
+      if (trace) trace->net_lock_wait_ms += FrameTrace::since_ms(wait_start);
       for (auto& o : out) outbox_.push_back(std::move(o));
     }
     wake_.notify_one();

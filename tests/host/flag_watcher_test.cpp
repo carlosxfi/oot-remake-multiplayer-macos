@@ -100,6 +100,24 @@ TEST_CASE("flag watcher: the first frame is the baseline and sends nothing") {
   CHECK(w.frame(store).empty());
 }
 
+TEST_CASE("flag watcher: settling tail uses slices and scans once at the exit boundary") {
+  FakeStore store = game();
+  FlagWatcher watcher(shared(), FlagRole::player);
+  watcher.use_events(true);
+  watcher.frame(store);
+  REQUIRE(watcher.stats().full_reads == 1);
+  watcher.set_loading(true);
+  watcher.frame(store);
+  REQUIRE(watcher.stats().full_reads == 2);
+  watcher.set_loading(false);
+  const auto full_before_tail = watcher.stats().full_reads;
+  for (int frame = 0; frame < FlagWatcher::kSettleFrames; ++frame)
+    watcher.frame(store);
+  CHECK(watcher.stats().full_reads == full_before_tail);
+  watcher.frame(store);
+  CHECK(watcher.stats().full_reads == full_before_tail + 1);
+}
+
 TEST_CASE("flag watcher: the game's changes go out as one FLAG_SET") {
   FakeStore store = game();
   FlagWatcher w(shared(), FlagRole::player);

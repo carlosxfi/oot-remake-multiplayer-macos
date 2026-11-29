@@ -807,6 +807,8 @@ class FlagWatcher {
   // A load window (docs/flags.md, "Saves"): from the first loading frame to
   // the end of the settle frames. Nothing is sent from inside it.
   bool window_ = false;
+  // Full scans run at both load-window boundaries, not during each settling frame.
+  bool full_scan_due_ = true;
   bool moved_ = false;  // a save was loaded in it (the title seen, kSaveLoadMin flags back)
   std::set<FlagKey> back_keys_;  // distinct named flags gone back with no Link in this window
   bool seen_ = false;            // take_save_load: a save load was seen, not taken yet

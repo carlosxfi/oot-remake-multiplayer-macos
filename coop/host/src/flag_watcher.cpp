@@ -688,6 +688,7 @@ std::vector<Outgoing> FlagWatcher::frame(FlagStore& store) {
   }
   if (settling() && !window_) {
     window_ = true;
+    full_scan_due_ = true;
     // Row 140: a room or scene load (also the game's own load nodes) reads the game's own copies in again (the HUD
     // screen's floors): a value left to the game may take a put-back again (owed_, when the window ends).
     game_owned_.clear();
@@ -702,6 +703,7 @@ std::vector<Outgoing> FlagWatcher::frame(FlagStore& store) {
     no_scene_frames_ = 0;
   } else if (!settling() && window_) {
     window_ = false;
+    full_scan_due_ = true;
     // Rows 136/137: the game made Link (and its other live copies) again from the flags in this window. Only the
     // holds that began before the window did (row 238: a hold made inside it, by a reconnect's snapshot or a reset
     // that came mid-window, is for a value Link was not made from).
@@ -1400,12 +1402,13 @@ const std::vector<FlagKey>& FlagWatcher::diff_keys() {
 #ifndef __APPLE__
   if (!events_) return list;
 #endif
-  // The whole list: the first time (the baseline), when a flag joined the
-  // list, in a load window (a save load or a room load moves many flags, and
-  // the rules of the window look at each), and when events were lost.
-  if (!baselined_ || wrote_all_ || listed_ != list.size() || window_ || settling()) {
+  // Read every flag on the baseline, after lost events, if the set changes,
+  // while actually loading, and once at each load-window boundary.
+  // The 120-frame settling tail uses the normal bounded audit slices.
+  if (!baselined_ || wrote_all_ || listed_ != list.size() || loading_ || full_scan_due_) {
     baselined_ = true;
     wrote_all_ = false;
+    full_scan_due_ = false;
     listed_ = list.size();
     wrote_.clear();
     ++stats_.full_reads;
@@ -1423,7 +1426,7 @@ const std::vector<FlagKey>& FlagWatcher::diff_keys() {
   if (events_) audit_from_ = visit_.size();
   if (!list.empty()) {
     // Without flag-write hooks, nxnative polls every key over eight gameplay
-    // frames. Initial scans and loading windows still read the full list.
+    // frames. Initial scans and actual loads still read the full list.
     static const std::size_t polling_frames = [] {
 #ifdef __APPLE__
       const char* setting = std::getenv("COOP_FLAG_POLL_FRAMES");

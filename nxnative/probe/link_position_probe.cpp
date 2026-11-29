@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <thread>
+#include <time.h>
 #include <utility>
 #include "calc_bridge.hpp"
 #include "puppet_guard.hpp"
@@ -97,16 +98,31 @@ extern "C" __attribute__((visibility("default"))) void coop_nxnative_calc_frame(
       std::fprintf(stderr, "[coop-nxnative] could not open calc bridge trace\n");
       return nullptr;
     }
-    std::fputs("start_ms\tcalc_gap_ms\tbridge_ms\toutside_bridge_ms\tshared_active\n", file);
+    std::fputs("start_ms\tcalc_gap_ms\tbridge_ms\toutside_bridge_ms\tshared_active\tthread_cpu_gap_ms\tthread_cpu_bridge_ms\tthread_cpu_outside_ms\n", file);
     return file;
   }();
   static const auto bridge_anchor = BridgeClock::now();
   static thread_local BridgeClock::time_point previous_bridge_start{};
   static thread_local BridgeClock::time_point previous_bridge_end{};
+  // CPU time separates runnable guest work from waits/sleeps between calc
+  // callbacks. Do not confuse process CPU with this one guest thread.
+  const auto thread_cpu_ns = []() -> std::uint64_t {
+    timespec ts{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return 0;
+    return static_cast<std::uint64_t>(ts.tv_sec) * 1000000000ull +
+           static_cast<std::uint64_t>(ts.tv_nsec);
+  };
+  static thread_local std::uint64_t previous_cpu_start = 0;
+  static thread_local std::uint64_t previous_cpu_end = 0;
   const auto bridge_start = bridge_trace ? BridgeClock::now() : BridgeClock::time_point{};
+  const std::uint64_t cpu_start = bridge_trace ? thread_cpu_ns() : 0;
   const auto record_bridge = [&](bool active) {
     if (!bridge_trace) return;
     const auto end = BridgeClock::now();
+    const std::uint64_t cpu_end = thread_cpu_ns();
+    const auto cpu_elapsed_ms = [](std::uint64_t from, std::uint64_t to) {
+      return from != 0 && to >= from ? static_cast<double>(to - from) / 1000000.0 : -1.0;
+    };
     const auto ms = [](BridgeClock::time_point from, BridgeClock::time_point to) {
       return std::chrono::duration<double, std::milli>(to - from).count();
     };
@@ -115,10 +131,16 @@ extern "C" __attribute__((visibility("default"))) void coop_nxnative_calc_frame(
         ? 0.0 : ms(previous_bridge_start, bridge_start);
     const double outside_bridge_ms = previous_bridge_end == BridgeClock::time_point{}
         ? 0.0 : ms(previous_bridge_end, bridge_start);
-    std::fprintf(bridge_trace, "%.3f\t%.3f\t%.3f\t%.3f\t%d\n",
-                 start_ms, calc_gap_ms, ms(bridge_start, end), outside_bridge_ms, active ? 1 : 0);
+    const double cpu_gap_ms = cpu_elapsed_ms(previous_cpu_start, cpu_start);
+    const double cpu_bridge_ms = cpu_elapsed_ms(cpu_start, cpu_end);
+    const double cpu_outside_ms = cpu_elapsed_ms(previous_cpu_end, cpu_start);
+    std::fprintf(bridge_trace, "%.3f\t%.3f\t%.3f\t%.3f\t%d\t%.3f\t%.3f\t%.3f\n",
+                 start_ms, calc_gap_ms, ms(bridge_start, end), outside_bridge_ms, active ? 1 : 0,
+                 cpu_gap_ms, cpu_bridge_ms, cpu_outside_ms);
     previous_bridge_start = bridge_start;
     previous_bridge_end = end;
+    previous_cpu_start = cpu_start;
+    previous_cpu_end = cpu_end;
   };
 #endif
   calc_frames.fetch_add(1, std::memory_order_relaxed);

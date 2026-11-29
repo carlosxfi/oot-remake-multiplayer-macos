@@ -538,6 +538,25 @@ TEST_CASE("game flags: the writes waiting in the game's queues, as its applier i
   CHECK(coop::host::queued_flag_writes(w, 0, sink) == 0);
 }
 
+TEST_CASE("game flags: queued slots use one read and still see new values") {
+  auto w = game();
+  REQUIRE(GameFlags::set_bool(w, 0x11, true));
+  unsigned combined = 0;
+  unsigned narrow = 0;
+  w.on_read = [&](std::uint64_t address, std::size_t size) {
+    if (address == kBoolQueue && size == 8) ++combined;
+    if ((address == kBoolQueue || address == kBoolQueue + 4) && size == 4) ++narrow;
+  };
+  GameFlags flags(w);
+  CHECK(flags.get_bool(0x11) == true);
+  CHECK(combined == 1);
+  CHECK(narrow == 0);
+  w.mem.put_u32(kBoolQueue, 0);
+  CHECK(flags.get_bool(0x11) == false);
+  CHECK(combined == 2);
+  CHECK(narrow == 0);
+}
+
 TEST_CASE("game flags: with the game's setters a write waits in the call list, not in the game's queue") {
   using coop::host::GameFlagType;
   using coop::host::GameFlagWrite;

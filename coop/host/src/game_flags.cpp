@@ -238,7 +238,14 @@ std::optional<std::uint32_t> queued(GameMemory& m, std::uint64_t mgr, std::uint6
   if (taken > *cap) taken = *cap;
   for (std::uint32_t i = taken; i-- > 0;) {
     const auto at = *buf + slot_size * i;
-    if (read_u32(m, at + 4) == id) return read_u32(m, at);
+    // Read both the live value and ID together, without caching either.
+    if (const auto pair = read_u64(m, at)) {
+      if (static_cast<std::uint32_t>(*pair >> 32) == id)
+        return static_cast<std::uint32_t>(*pair);
+    } else {
+      // Keep narrow-read-only backends and boundary reads compatible.
+      if (read_u32(m, at + 4) == id) return read_u32(m, at);
+    }
   }
   return std::nullopt;
 }

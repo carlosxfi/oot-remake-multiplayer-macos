@@ -912,6 +912,32 @@ TEST_CASE("hookshot draw: the others on the minimap where the game's picture has
     CHECK_FALSE(CoopDraw::Wanted(s));
 }
 
+#ifdef __APPLE__
+TEST_CASE("Mac minimap: draw facing arrow without image callbacks and keep name within map window") {
+    Canvas c(1920, 1080);
+    CoopDraw::MapShown m;
+    auto capture = Field();
+    m.capture = &capture;
+    m.minimap = GameMinimap();
+    m.players = {OnMap(2, 5000, 5000, 0x11aa33)};
+    m.players[0].rotation = coop::overlay::map::Quat{0, 0, 0, 1};
+    m.names = {"Carlos"};
+    CoopDraw::Scene scene;
+    scene.map = &m;
+    CoopDraw::DrawMacMarkers(c.d, scene);
+    CHECK(c.Of("triangle").size() == 1);
+    const auto text = c.Of("text");
+    REQUIRE_FALSE(text.empty());
+    const auto window = CoopDraw::LayoutToScreen(
+        {1920 + 1536 - 276, 1080 + 690 - 276, 552, 552}, c.d.width, c.d.height);
+    for (const auto& call : text) {
+        CHECK(call.x >= window.x - 2);
+        CHECK(call.y >= window.y - 2);
+        CHECK(call.y <= window.y + window.h);
+    }
+}
+#endif
+
 TEST_CASE("hookshot draw: the game's map arrow turned the way each player faces (regression 0c034da5b)") {
     // The turn: the game's arrow points up; a facing right (0) is a quarter turn, down (pi/2) a half, up a none;
     // any angle, not steps (0.11.12's drawn arrow turned freely: regress-fps-map-2).

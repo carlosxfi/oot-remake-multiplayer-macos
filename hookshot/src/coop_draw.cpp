@@ -527,12 +527,15 @@ void DrawCheats(const HosCoopDraw& d, const CheatsView& c) {
 // little paler, and one on another floor paler still. Their name under the
 // arrow (alone where they are without one). Our own Link is the game's arrow.
 // `drawn` gets what was drawn (the bridge's map_icons, coop_map_drawn.h).
-void DrawMap(const HosCoopDraw& d, const MapShown& m, const Look* look, CoopMapDrawn::Frame& drawn) {
+void DrawMap(const HosCoopDraw& d, const MapShown& m, const Look* look, CoopMapDrawn::Frame& drawn,
+             bool mac_fallback = false) {
     namespace map = coop::overlay::map;
     static thread_local std::vector<map::Icon> icons;  // (the present's thread: kept between frames)
     static thread_local std::string label;
     float r = 0;
+    map::Box label_bounds{2, 2, d.width - 4, d.height - 4};
     if (m.page && m.capture != nullptr) {
+        label_bounds = LayoutToScreen(*m.page, d.width, d.height);
         const map::Box pic = LayoutToScreen(*m.page, d.width, d.height);
         r = std::max(6.0f, d.height * 0.012f);
         map::picture_icons(pic, *m.capture, m.page_floor, m.players, icons);
@@ -543,6 +546,19 @@ void DrawMap(const HosCoopDraw& d, const MapShown& m, const Look* look, CoopMapD
         r = std::max(5.0f, 19.3f * s);  // (as 3.5 % of the 552 frame)
         map::MinimapPanes mini = *m.minimap;
         mini.edge_inset = r / s;
+        // The name belongs inside the map window, not just inside the
+        // entire game picture. Account for the pane's transformed corners.
+        const auto& window = mini.window;
+        const auto p0 = map::pane_point(window, -window.w * 0.5f, -window.h * 0.5f);
+        const auto p1 = map::pane_point(window, window.w * 0.5f, -window.h * 0.5f);
+        const auto p2 = map::pane_point(window, -window.w * 0.5f, window.h * 0.5f);
+        const auto p3 = map::pane_point(window, window.w * 0.5f, window.h * 0.5f);
+        const float left = std::min({p0[0], p1[0], p2[0], p3[0]});
+        const float top = std::min({p0[1], p1[1], p2[1], p3[1]});
+        const float right = std::max({p0[0], p1[0], p2[0], p3[0]});
+        const float bottom = std::max({p0[1], p1[1], p2[1], p3[1]});
+        label_bounds = {layout.x + left * s, layout.y + top * s,
+                        (right - left) * s, (bottom - top) * s};
         map::minimap_icons(mini, *m.capture, m.minimap_floor, m.players, icons);
         drawn.view = "minimap";
         for (auto& icon : icons) {
@@ -573,6 +589,25 @@ void DrawMap(const HosCoopDraw& d, const MapShown& m, const Look* look, CoopMapD
             const float half = r * 1.85f;   // (the picture's 80 px hold the arrow's ~52 across any turn)
             d.draw_image_turned(d.user, look->map_arrow, icon.x, icon.y, half, half, turn, Rgba(255, 255, 255, a));
             d.draw_image_turned(d.user, look->map_arrow_fill, icon.x, icon.y, half, half, turn, fill);
+        } else if (mac_fallback) {
+            // The native Mac overlay has basic shapes but no image upload /
+            // image rotation callbacks. Draw a facing arrow rather than only
+            // the name. No guest memory access or additional worker required.
+            if (icon.angle && d.triangle) {
+                const float turn = MapArrowTurn(*icon.angle);
+                const auto point = [&](float x, float y) {
+                    return std::array<float, 2>{
+                        icon.x + x * std::cos(turn) - y * std::sin(turn),
+                        icon.y + x * std::sin(turn) + y * std::cos(turn)};
+                };
+                const auto tip = point(0, -r);
+                const auto left = point(-r * 0.65f, r * 0.65f);
+                const auto right = point(r * 0.65f, r * 0.65f);
+                d.triangle(d.user, tip[0], tip[1], left[0], left[1],
+                           right[0], right[1], fill);
+            } else if (d.circle) {
+                d.circle(d.user, icon.x, icon.y, r * 0.45f, fill, 0);
+            }
         }
         std::size_t at = 0;
         while (at < m.players.size() && m.players[at].number != icon.number) {
@@ -585,8 +620,15 @@ void DrawMap(const HosCoopDraw& d, const MapShown& m, const Look* look, CoopMapD
         }
         label += FloorWords(icon.floor_delta);
         const float tw = d.text_width(d.user, px, label.c_str());
-        const float x = std::clamp(icon.x - tw / 2, 2.0f, std::max(2.0f, d.width - tw - 2.0f));
-        const float y = std::clamp(arrow ? icon.y + r * 1.3f : icon.y - px / 2, 2.0f, std::max(2.0f, d.height - px - 2.0f));
+        const float bound_left = mac_fallback ? std::max(2.0f, label_bounds.x) : 2.0f;
+        const float bound_top = mac_fallback ? std::max(2.0f, label_bounds.y) : 2.0f;
+        const float bound_right = mac_fallback ? std::min(d.width - 2.0f, label_bounds.x + label_bounds.w) : d.width - 2.0f;
+        const float bound_bottom = mac_fallback ? std::min(d.height - 2.0f, label_bounds.y + label_bounds.h) : d.height - 2.0f;
+        const float x = std::clamp(icon.x - tw / 2, bound_left,
+                                   std::max(bound_left, bound_right - tw));
+        const float preferred_y = mac_fallback ? icon.y - r - px : (arrow ? icon.y + r * 1.3f : icon.y - px / 2);
+        const float y = std::clamp(preferred_y, bound_top,
+                                   std::max(bound_top, bound_bottom - px));
         if (look) {
             GameText(d, x, y, px, fill, label.c_str());
         } else {
@@ -597,7 +639,7 @@ void DrawMap(const HosCoopDraw& d, const MapShown& m, const Look* look, CoopMapD
         shown.x = icon.x;
         shown.y = icon.y;
         if (icon.angle) shown.turn = MapArrowTurn(*icon.angle);
-        shown.arrow = arrow;
+        shown.arrow = arrow || (mac_fallback && icon.angle && d.triangle);
         shown.clamped = icon.clamped;
         shown.alpha = a / 255.0f;
         shown.floor_delta = icon.floor_delta;
@@ -881,7 +923,7 @@ void DrawMacMarkers(const HosCoopDraw& draw, const Scene& scene) {
         drawn.view = "none";
         drawn.width = static_cast<int>(draw.width);
         drawn.height = static_cast<int>(draw.height);
-        DrawMap(draw, *scene.map, nullptr, drawn);
+        DrawMap(draw, *scene.map, nullptr, drawn, true);
     }
 }
 #endif

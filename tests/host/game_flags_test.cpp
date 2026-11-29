@@ -27,6 +27,7 @@ class Writable final : public coop::host::WritableGameMemory {
   std::uint64_t main_base() const override { return mem.main_base(); }
   bool read(std::uint64_t a, std::span<std::uint8_t> out) override {
     if (on_read) on_read(a, out.size());
+    if (reject_wide_queue_reads && a == kRejectedQueueAddress && out.size() == 8) return false;
     return mem.read(a, out);
   }
   bool write(std::uint64_t a, std::span<const std::uint8_t> data) override {
@@ -43,6 +44,8 @@ class Writable final : public coop::host::WritableGameMemory {
     return v;
   }
   std::function<void(std::uint64_t, std::size_t)> on_read;
+  static constexpr std::uint64_t kRejectedQueueAddress = 0x8120000000ull;
+  bool reject_wide_queue_reads = false;
   FakeMemory mem;
   std::function<void()> after_cas;
 };
@@ -555,6 +558,24 @@ TEST_CASE("game flags: queued slots use one read and still see new values") {
   CHECK(flags.get_bool(0x11) == false);
   CHECK(combined == 2);
   CHECK(narrow == 0);
+}
+
+TEST_CASE("game flags: queued slot falls back if the backend rejects 8-byte reads") {
+  auto w = game();
+  REQUIRE(GameFlags::set_bool(w, 0x11, true));
+  w.reject_wide_queue_reads = true;
+  unsigned combined = 0;
+  unsigned narrow = 0;
+  w.on_read = [&](std::uint64_t address, std::size_t size) {
+    if (address == kBoolQueue && size == 8) ++combined;
+    if ((address == kBoolQueue || address == kBoolQueue + 4) && size == 4) ++narrow;
+  };
+  GameFlags flags(w);
+  CHECK(flags.get_bool(0x11) == true);
+  CHECK(combined == 1);
+  CHECK(narrow == 2);
+  w.mem.put_u32(kBoolQueue, 0);
+  CHECK(flags.get_bool(0x11) == false);
 }
 
 TEST_CASE("game flags: with the game's setters a write waits in the call list, not in the game's queue") {

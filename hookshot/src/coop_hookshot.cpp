@@ -2331,8 +2331,21 @@ void Frame(void* ctx, int site) {
         RequestHostAutoSave(ctx);   // (only when a guest's ask opened a round: CoopSave::TakeSaveRequest)
         if (trace) trace->puppet_and_save_ms += coop::host::FrameTrace::since_ms(puppet_start);
         const auto ui_start = trace ? coop::host::FrameTrace::Clock::now() : coop::host::FrameTrace::Clock::time_point{};
-        NativeStep(ctx);            // chat in the game's own message window and banner (coop_native_ui.h)
-        NativeTags(ctx);            // the name tags on the game's balloons (coop_native_tags.h)
+#ifdef __APPLE__
+        // Diagnostic A/B only: remove Mac native UI work from the calc thread,
+        // without suppressing network, flag syncing, player updates, or calls.
+        // Chat/banner and in-world name tags are hidden while this is enabled.
+        static const bool skip_native_ui = [] {
+            const char* value = std::getenv("COOP_DIAG_SKIP_NATIVE_UI");
+            return value && std::string_view(value) == "1";
+        }();
+        if (!skip_native_ui) {
+#endif
+            NativeStep(ctx);        // chat in the game's own message window and banner (coop_native_ui.h)
+            NativeTags(ctx);        // the name tags on the game's balloons (coop_native_tags.h)
+#ifdef __APPLE__
+        }
+#endif
         if (trace) trace->native_ui_ms += coop::host::FrameTrace::since_ms(ui_start);
         LogBossNative();
         LogBossOrders();
@@ -3565,6 +3578,13 @@ COOP_HOOKSHOT_EXPORT void hos_coop_mac_chat(char* out, std::size_t cap) {
 #endif
 #ifdef __APPLE__
 COOP_HOOKSHOT_EXPORT void hos_coop_mac_draw_markers(const HosCoopDraw* draw) {
+    // Diagnostic A/B: isolate AppKit overlay rendering overhead, while keeping
+    // multiplayer simulation and all guest-frame callbacks intact.
+    static const bool skip_markers = [] {
+        const char* value = std::getenv("COOP_DIAG_SKIP_MAC_MARKERS");
+        return value && std::string_view(value) == "1";
+    }();
+    if (skip_markers) return;
     if (!draw || draw->width <= 0 || draw->height <= 0 || !draw->circle ||
         !draw->triangle || !draw->text || !draw->text_width) return;
     static CoopBoundary::Site site{"hos_coop_mac_draw_markers"};

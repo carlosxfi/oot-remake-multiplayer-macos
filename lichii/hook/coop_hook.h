@@ -64,6 +64,7 @@ struct OverlayLine {
     bool dim = false;  // a player that is not drawn (other scene, no position)
 };
 std::vector<OverlayLine> OverlayLines();
+std::string ClientStatus();
 
 // A player drawn over the game, in the pixels of `Markers::width` x `height`
 // (the game's scene target; the window scales it to the picture).

@@ -425,6 +425,7 @@ class Client {
   // The player with this number, or null.
   const Player* find_player(std::uint8_t number) const;
 
+  bool waiting_for_host() const { return state_ == State::handshaking && held_until_us_ != 0; }
   State state() const { return state_; }
   // The player number from the last WELCOME, 0 before.
   std::uint8_t player_number() const { return player_number_; }

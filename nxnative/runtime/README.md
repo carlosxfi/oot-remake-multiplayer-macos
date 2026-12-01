@@ -81,3 +81,12 @@ COOP_NXNATIVE_WORLD_FUNCTIONS=1 COOP_NXNATIVE_INVENTORY_PROFILE=corgidad \
 ```
 
 The probe logs a direct world bridge mask. The expected mask is `0x100003e` for flag application, time changes, event requests, boss brain and action verbs, and sound emission. A function whose instructions or code padding do not match keeps its original path. Check time changes, boss transitions and remote sounds in the same run.
+
+### Connected frame-time comparisons on Mac
+
+Start with all overlays enabled. Repeat the same scene with one variable set to
+`1` per launch. `COOP_DIAG_SKIP_MAC_MARKERS` removes the marker view and its
+30 Hz timer. `COOP_DIAG_SKIP_MAC_PEERS_HUD` removes the player list, and
+`COOP_DIAG_SKIP_MAC_CHAT` removes the chat overlay and its text input.
+Check the `[coop-nxnative] overlay skips` startup line for the effective values.
+Compare connected idle and both players moving against the same solo scene.

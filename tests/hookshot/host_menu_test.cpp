@@ -664,6 +664,7 @@ TEST_CASE("host menu: with approve_joins the host's game is asked about a new pl
     config.join_password = t.password;
     coop::net::Client riley(std::move(config));
     REQUIRE(riley.start());
+    CHECK_FALSE(riley.waiting_for_host());
     std::optional<coop::protocol::JoinKnock> asked;
     bool waiting = false;
     REQUIRE(wait_for([&] { return asked.has_value() && waiting; }, 5000, [&] {
@@ -676,6 +677,7 @@ TEST_CASE("host menu: with approve_joins the host's game is asked about a new pl
             waiting = waiting || e->kind == coop::net::EventKind::waiting_for_host;
         }
     }));
+    CHECK(riley.waiting_for_host());
     CHECK(asked->nickname == "Riley");
     CHECK(riley.state() == coop::net::State::handshaking);
     CHECK(status_of(menu).players == 1);
@@ -684,6 +686,7 @@ TEST_CASE("host menu: with approve_joins the host's game is asked about a new pl
         game.client->service(1);
         riley.service(1);
     }));
+    CHECK_FALSE(riley.waiting_for_host());
     riley.stop();
     game.client->stop();
     menu.Leave();

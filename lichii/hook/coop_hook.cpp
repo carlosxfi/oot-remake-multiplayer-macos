@@ -339,6 +339,7 @@ struct RoomView {
     std::optional<std::uint64_t> round_trip_us;
     std::vector<coop::net::Player> players;
     std::string note;  // the last refusal or error
+    bool waiting_for_host = false;
     bool encrypted = false;  // docs/protocol.md "Encrypted traffic"
 };
 
@@ -2174,6 +2175,21 @@ public:
         return true;
     }
 
+    std::string ClientStatus() {
+        std::lock_guard lock(view_mutex_);
+        using coop::net::State;
+        switch (room_.state) {
+        case State::idle:
+        case State::connecting: return "Connecting to the host…";
+        case State::handshaking: return room_.waiting_for_host ? "Waiting for host approval…" : "Handshaking…";
+        case State::connected: return "Connected as player " + std::to_string(room_.self);
+        case State::waiting_retry: return room_.note.empty() ? "Waiting to retry…" : "Waiting to retry (" + room_.note + ")";
+        case State::refused: return (room_.note.empty() ? std::string("Join refused") : room_.note) + ". Leave to try again.";
+        case State::stopped: return "Connection stopped. Leave to try again.";
+        }
+        return "Checking connection…";
+    }
+
     std::vector<OverlayLine> Lines() {
         RoomView room;
         FrameView frame;
@@ -2760,7 +2776,7 @@ private:
             session_->with_client([](coop::net::Client& c) { CoopPose::Send(c, SteadyMs()); });
             RoomView room = session_->with_client([&](coop::net::Client& c) {
                 return RoomView{c.state(), c.player_number(), c.round_trip_us(), c.players(),
-                                note_, c.encrypted()};
+                                note_, c.waiting_for_host(), c.encrypted()};
             });
             if (room.state != last_state) {
                 last_state = room.state;
@@ -4426,6 +4442,12 @@ void SetColor(std::optional<std::uint32_t> color) {
 
 void SetHeld(bool held) {
     g_game_held.store(held, std::memory_order_relaxed);
+}
+
+std::string ClientStatus() {
+    if (g_mod_refused) return "Co-op is off: a code mod is installed";
+    if (auto* coop = Get()) return coop->ClientStatus();
+    return "Connecting to the host…";
 }
 
 std::vector<OverlayLine> OverlayLines() {

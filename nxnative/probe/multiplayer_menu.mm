@@ -6,6 +6,8 @@
 #include <arpa/inet.h>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <string_view>
 #include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <ifaddrs.h>
@@ -17,6 +19,11 @@
 #include "multiplayer_menu.hpp"
 
 namespace {
+
+bool skip_overlay(const char* name) {
+  const char* value = std::getenv(name);
+  return value && std::string_view(value) == "1";
+}
 
 struct SessionApi {
   hos_coop_host_start_fn host;
@@ -164,6 +171,8 @@ NSColor* marker_color(std::uint32_t rgba) {
   NSButton* _join;
   NSButton* _leave;
   NSButton* _copy;
+  BOOL _skipPeers;
+  BOOL _skipChat;
   BOOL _working;
   NSString* _inputError;
 }
@@ -178,6 +187,11 @@ NSColor* marker_color(std::uint32_t rgba) {
 }
 
 - (void)installWithPanel:(bool)showPanel {
+  const bool skipMarkers = skip_overlay("COOP_DIAG_SKIP_MAC_MARKERS");
+  _skipPeers = skip_overlay("COOP_DIAG_SKIP_MAC_PEERS_HUD");
+  _skipChat = skip_overlay("COOP_DIAG_SKIP_MAC_CHAT");
+  std::fprintf(stderr, "[coop-nxnative] overlay skips: markers=%d peers=%d chat=%d\n",
+               skipMarkers, _skipPeers, _skipChat);
   if (showPanel) [self attachToGameMenu];
   auto* timer = [NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer*) {
     if (showPanel) [self attachToGameMenu];
@@ -186,7 +200,7 @@ NSColor* marker_color(std::uint32_t rgba) {
     [self refreshChat];
   }];
   [NSRunLoop.mainRunLoop addTimer:timer forMode:NSRunLoopCommonModes];
-  if (_api.markers) {
+  if (_api.markers && !skipMarkers) {
     auto* markerTimer = [NSTimer timerWithTimeInterval:1.0 / 30.0 repeats:YES block:^(NSTimer*) {
       NSWindow* window = NSApp.mainWindow ?: NSApp.keyWindow;
       NSView* content = window.isVisible ? window.contentView : nil;
@@ -233,7 +247,7 @@ NSColor* marker_color(std::uint32_t rgba) {
     return YES;
   }
   NSWindow* window = NSApp.mainWindow ?: NSApp.keyWindow;
-  if (!_api.key || !_api.character || !_api.chat ||
+  if (_skipChat || !_api.key || !_api.character || !_api.chat ||
       !window || event.window != window || _panel.window == window ||
       [window.firstResponder isKindOfClass:NSTextView.class] ||
       (modifiers & (NSEventModifierFlagCommand | NSEventModifierFlagControl))) return NO;
@@ -282,6 +296,7 @@ NSColor* marker_color(std::uint32_t rgba) {
 }
 
 - (void)refreshPeers {
+  if (_skipPeers) return;
   NSWindow* window = NSApp.mainWindow ?: NSApp.keyWindow;
   NSView* content = window.isVisible ? window.contentView : nil;
   if (content != _hudContainer) {
@@ -335,6 +350,7 @@ NSColor* marker_color(std::uint32_t rgba) {
 }
 
 - (void)refreshChat {
+  if (_skipChat) return;
   NSWindow* window = NSApp.mainWindow ?: NSApp.keyWindow;
   NSView* content = window.isVisible && _panel.window != window ? window.contentView : nil;
   if (_chat.superview != content) [_chat removeFromSuperview];
